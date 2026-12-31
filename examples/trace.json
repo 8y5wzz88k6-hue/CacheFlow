@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "chapterIndexBase": 0,
+  "scenario": {
+    "id": "custom",
+    "length": 48,
+    "trace": [0, 10, 20, 30, 40]
+  },
+  "parameters": {
+    "capacityKiB": 256,
+    "latencyMs": 80,
+    "dwellMs": 120
+  }
+}

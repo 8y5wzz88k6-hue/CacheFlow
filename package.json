@@ -1,0 +1,31 @@
+{
+  "name": "cacheflow-read-ahead",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "A byte-bounded read-ahead engine with demand-aware cancellation and deterministic trace replay.",
+  "engines": { "node": ">=24.0.0" },
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": { "types": "./src/index.d.ts", "import": "./src/index.js" },
+    "./replay": { "types": "./src/replay.d.ts", "import": "./src/replay.js" }
+  },
+  "files": ["src", "examples", "README.md", "docs/request-pool.zh-CN.md"],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "demo": "node examples/reader.mjs",
+    "bench": "node bench/run.mjs",
+    "lab": "node tools/serve.mjs",
+    "build": "node tools/build.mjs",
+    "test:ui": "node tools/check-ui.mjs",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-include=src/*.js test/*.test.mjs",
+    "sweep": "node bench/run.mjs --sweep",
+    "readfree": "node integrations/readfree/verify.mjs",
+    "holdout": "node bench/holdout.mjs",
+    "readfree:browser": "node integrations/readfree/browser-probe.mjs",
+    "check:report": "node integrations/readfree/browser-probe.mjs --verify-report",
+    "check": "npm test && npm run demo && npm run bench && npm run check:report && npm run build",
+    "package:local": "npm run check && node tools/package.mjs"
+  }
+}

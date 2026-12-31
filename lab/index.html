@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f2f6fb">
+  <meta name="description" content="用同一段阅读轨迹，比较按需加载、双向预读与 CacheFlow 自适应预读的等待时间和缓存开销。">
+  <title>CacheFlow 预读策略实验室</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%232357d4'/%3E%3Cpath d='M7 13h21M7 20h13m-13 7h8m10-12 6 5-6 5' stroke='white' stroke-width='3.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./lab.css">
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-compare" viewBox="0 0 24 24"><path d="M3 4v16h18M7 15v-4m6 4V5m6 10V8"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4h-1.5m1.5-4v.1"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M14.8 5.2 18.8 9.2M4 20l4-.6L20 7.5a2 2 0 0 0 0-3L19.5 4a2 2 0 0 0-3 0L4.6 16Z"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8.2 8.2 0 1 1 1.3 7.1"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5v14l12-7Z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M5 5v14m13-13v12l-9-6Z"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M19 5v14M6 6v12l9-6Z"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18m-12 0v10"/></symbol>
+    <symbol id="i-flow" viewBox="0 0 24 24"><path d="M3 13h4l3-8 4 14 3-8 1 2h3"/></symbol>
+  </svg>
+  <header class="masthead">
+    <h1>
+      <svg viewBox="0 0 40 40" class="logo" aria-hidden="true">
+        <rect width="40" height="40" rx="11" fill="#2357d4"/>
+        <path d="M8 12h19M8 20h11M8 28h7" fill="none" stroke="white" stroke-width="3.8" stroke-linecap="round"/>
+        <path d="m25 16 6 5-6 5" stroke="#8bf4de" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="3.8"/>
+      </svg>
+      <span class="brand">CacheFlow</span>
+      <span class="subtitle">预读策略实验室</span>
+    </h1>
+    <div class="actions">
+      <button id="study" class="flat" type="button" aria-label="版本对照" title="版本对照">
+        <svg aria-hidden="true"><use href="#i-compare"/></svg><span>版本对照</span>
+      </button>
+      <button id="help" class="flat" type="button" aria-label="实验说明" title="实验说明">
+        <svg aria-hidden="true"><use href="#i-info"/></svg><span>实验说明</span>
+      </button>
+      <input type="file" accept=".json,application/json" id="file" hidden>
+      <button id="import" class="outline" type="button" aria-label="导入实验 JSON" title="导入实验 JSON">
+        <svg aria-hidden="true"><use href="#i-upload"/></svg><span>导入实验</span>
+      </button>
+      <button id="export" class="outline" type="button" aria-label="导出实验数据 JSON" title="导出实验数据 JSON" disabled>
+        <svg aria-hidden="true"><use href="#i-download"/></svg><span>导出数据</span>
+      </button>
+    </div>
+  </header>
+  <main>
+    <noscript>请启用 JavaScript，才能在本机回放实验。</noscript>
+    <div class="scenario-bar" role="group" aria-label="访问模式">
+      <span class="scenario-label">访问模式</span>
+      <div class="scenario-list" id="scenarios"></div>
+      <div class="select-box scenario-picker">
+        <select id="scenario" aria-label="选择访问模式"></select>
+        <svg aria-hidden="true"><use href="#i-chevron"/></svg>
+      </div>
+      <button id="customize" class="flat" type="button" aria-pressed="false" aria-label="编辑自定义轨迹">
+        <svg aria-hidden="true"><use href="#i-edit"/></svg><span>自定义轨迹</span>
+      </button>
+    </div>
+    <div id="failure" role="alert" hidden></div>
+    <section class="workbench" aria-label="轨迹回放与实验参数">
+      <div class="scope">
+        <div class="scope-head">
+          <h2>章节轨迹</h2>
+          <ul class="legend" aria-label="各策略加载状态">
+            <li><i class="hit"></i>命中</li>
+            <li><i class="joined"></i>等待预读</li>
+            <li><i class="miss"></i>新加载</li>
+          </ul>
+        </div>
+        <div id="plot" role="img" aria-label="正在计算章节轨迹"></div>
+        <div class="transport">
+          <div class="buttons">
+            <button type="button" id="prev" title="上一步" aria-label="上一步" disabled>
+              <svg aria-hidden="true"><use href="#i-prev"/></svg>
+            </button>
+            <button type="button" id="play" aria-label="播放" title="播放" disabled>
+              <svg aria-hidden="true"><use id="play-icon" href="#i-play"/></svg>
+            </button>
+            <button type="button" id="next" title="下一步" aria-label="下一步" disabled>
+              <svg aria-hidden="true"><use href="#i-next"/></svg>
+            </button>
+          </div>
+          <input type="range" id="seek" min="1" max="2" value="1" step="1" aria-label="回放位置" disabled>
+          <output id="progress" for="seek" aria-live="off"></output>
+          <div class="select-box speed">
+            <select id="speed" title="回放速度" aria-label="回放速度">
+              <option value="0.5">0.5×</option>
+              <option value="1" selected>1×</option>
+              <option value="2">2×</option>
+              <option value="4">4×</option>
+            </select>
+            <svg aria-hidden="true"><use href="#i-chevron"/></svg>
+          </div>
+        </div>
+      </div>
+      <div class="settings">
+        <div class="section-head">
+          <h2>实验参数</h2>
+          <button type="button" id="reset" class="flat" title="恢复默认参数">
+            <svg aria-hidden="true"><use href="#i-reset"/></svg>重置
+          </button>
+        </div>
+        <div id="parameters"></div>
+        <p id="scenario-info"></p>
+      </div>
+    </section>
+    <section class="results" aria-label="实验结果">
+      <div class="comparison">
+        <div class="section-head">
+          <h2>全程对照<span id="trace-size"></span></h2>
+          <button type="button" class="flat" id="more" disabled>
+            <svg aria-hidden="true"><use href="#i-table"/></svg>全部指标
+          </button>
+        </div>
+        <table class="summary">
+          <caption class="sr-only">三种策略在整段轨迹中的表现</caption>
+          <thead><tr>
+            <th scope="col">策略</th>
+            <th scope="col">累计等待</th>
+            <th scope="col">命中率</th>
+            <th scope="col">加载次数</th>
+            <th scope="col">无效预读</th>
+          </tr></thead>
+          <tbody id="summaries"></tbody>
+        </table>
+        <div class="insight"><svg aria-hidden="true"><use href="#i-flow"/></svg><p id="difference"></p></div>
+      </div>
+      <div class="inspect">
+        <div class="section-head">
+          <h2>单步快照</h2>
+          <div class="select-box inspector-select">
+            <select id="strategy" aria-label="查看策略快照">
+              <option value="adaptive">CacheFlow</option>
+              <option value="fixed">双向预读</option>
+              <option value="demand">按需加载</option>
+            </select>
+            <svg aria-hidden="true"><use href="#i-chevron"/></svg>
+          </div>
+        </div>
+        <div id="snapshot"></div>
+      </div>
+    </section>
+    <div class="footnote">
+      <span>本地模拟，时间来自虚拟时钟。章节编号从 1 开始。</span>
+      <span class="key-guide"><kbd>空格</kbd> 播放或暂停　<kbd>←</kbd> <kbd>→</kbd> 逐步回放</span>
+    </div>
+    <div id="live" class="sr-only" role="status"></div>
+  </main>
+  <dialog id="custom-dialog" aria-labelledby="custom-title">
+    <form id="custom-form">
+      <div class="dialog-head">
+        <h2 id="custom-title">自定义阅读轨迹</h2>
+        <button type="button" data-close aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <label class="chapters-total">全书章节数 <input id="length" type="number" min="1" max="512" required> 章</label>
+      <label for="trace">按阅读顺序输入章节号</label>
+      <textarea id="trace" rows="4" spellcheck="false" maxlength="1024" aria-describedby="format invalid" required></textarea>
+      <p id="format">输入 2 到 64 个章节号，允许重复，用空格或逗号分隔。全书最多 512 章。</p>
+      <p id="invalid" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="flat" data-close>取消</button>
+        <button type="submit" class="primary">运行对照</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="study-panel" aria-labelledby="study-title">
+    <div class="dialog-head">
+      <h2 id="study-title">版本对照</h2>
+      <button type="button" data-close aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="study-head">
+      <div><b id="study-version"></b><div id="study-subtitle"></div></div>
+      <div class="select-box">
+        <select id="study-mode" aria-label="筛选访问模式"><option value="all">全部模式</option></select>
+        <svg aria-hidden="true"><use href="#i-chevron"/></svg>
+      </div>
+    </div>
+    <div id="study-band" aria-hidden="true"></div>
+    <div id="study-counts" aria-live="polite"></div>
+    <table id="study-stats"><caption class="sr-only">两版自适应策略的总量对照</caption>
+      <thead><tr><th scope="col">累积指标</th><th scope="col" id="study-old"></th><th scope="col" id="study-new"></th><th scope="col">变化</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="study-item">
+      <div class="study-head">
+        <label for="study-case">复查单组</label>
+        <div class="study-jump">
+          <button id="study-best" type="button">用时减少最多</button>
+          <button id="study-worst" type="button">用时增加最多</button>
+        </div>
+      </div>
+      <div class="select-box">
+        <select id="study-case" aria-label="选择一组实验" aria-describedby="study-profile"></select>
+        <svg aria-hidden="true"><use href="#i-chevron"/></svg>
+      </div>
+      <div id="study-profile"></div>
+      <div id="study-result" role="status"></div>
+    </div>
+    <div class="study-foot">
+      <p>合成轨迹，虚拟时钟。旧版使用冻结记录，新版可在本机重新运行并核对四项指标。</p>
+      <button class="primary" id="study-replay" type="button"><svg aria-hidden="true"><use href="#i-play"/></svg>复算并回放</button>
+    </div>
+  </dialog>
+  <dialog id="metrics" aria-labelledby="metrics-title">
+    <div class="dialog-head">
+      <h2 id="metrics-title">全部指标</h2>
+      <button type="button" data-close aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="budget">
+      <label for="budget">整段最多加载 <output id="cap" for="budget"></output></label>
+      <input type="range" id="budget" min="0" step="1" aria-describedby="rule">
+      <div id="choice" role="status"></div>
+      <p id="rule">只比较本轮结果。上限内先选累计等待最短的策略，等时选加载更少的。</p>
+    </div>
+    <div id="details"></div>
+    <p class="hint">已完成但没被用到的预读才计入无效预读。中止的加载另行统计。</p>
+  </dialog>
+  <dialog id="guide" aria-labelledby="guide-title">
+    <div class="dialog-head">
+      <h2 id="guide-title">怎样读这场实验</h2>
+      <button type="button" data-close aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <h3>同一段轨迹，三种读取方式</h3>
+    <p>每个点表示一次访问，横轴是先后顺序，纵轴是章节号。拖动图上游标或下方进度条，查看某一步结束时的缓存和在途请求。</p>
+    <dl>
+      <dt>按需加载</dt><dd>只在访问章节时请求内容。</dd>
+      <dt>双向预读</dt><dd>尝试提前加载上一章和下一章。</dd>
+      <dt>CacheFlow</dt><dd>根据相邻访问、方向变化和跨章跳转调整预读。</dd>
+    </dl>
+    <h3>如何查看每一步</h3>
+    <p>每排是一种策略。命中表示访问时内容已在内存中，等待预读表示复用尚未完成的请求，新加载表示访问时才开始获取内容。只有第一种计入命中率。</p>
+    <p>在单步快照中切换策略，可以看到这一步新发起的预读和停留结束时还在加载的章节。缓存按最近使用时间排列，蓝色标记当前章。</p>
+    <h3>等待和预读的取舍</h3>
+    <p>三种策略使用相同的章节、缓存预算和加载延迟。每章大小为 32 至 80 KiB，章节可读后才开始计算停留时间。提前预读能缩短等待，也可能占用本可留给其他章节的内存。缓存预算只计算模拟的章节内容大小。</p>
+    <p>加载次数包含随后中止的请求。无效预读指已完成且整段轨迹内未被使用的预读，包含回放结束时仍留在缓存中的部分。</p>
+    <p>打开「全部指标」，拖动加载次数上限，查看在这段轨迹中哪种策略符合限制且等待最短。这个选项只筛选已有结果，不改变运行中的请求调度。</p>
+    <h3>回放与分享</h3>
+    <p>「版本对照」包含独立生成的 56 条轨迹，每条使用 12 组参数。可按模式筛选，或选择有代表性的提速与回退案例。在「复算并回放」中，页面核对新版本的等待、加载、未用预读量和中止次数。</p>
+    <p>用「导入实验」打开本页导出的单个 JSON 文件。页面仅读取轨迹和参数，在本机重新计算三种策略的结果。导入支持 2 至 64 步、最多 512 章及面板可选的参数范围。</p>
+    <p>播放速度只控制界面展示。全程对照始终统计整段轨迹。实验在浏览器中完成，无需上传书籍。导出的 JSON 包含参数、轨迹和逐步结果，其中章节索引从 0 开始。</p>
+  </dialog>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
